@@ -3,6 +3,7 @@ import os
 import time
 import json
 import html
+import mimetypes
 from pathlib import Path
 
 
@@ -102,6 +103,70 @@ def _subir_a_supabase_storage(codigo_usu: str, archivo_storage) -> dict:
         "tamano_bytes": len(contenido),
         "content_type": content_type,
     }
+
+def _listar_archivos_supabase_storage(codigo_usu: str) -> list:
+    supabase_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    bucket = os.environ.get("SUPABASE_BUCKET", "archivos_adjuntos-usuarios").strip()
+
+    if not supabase_url or not service_key or not bucket or not codigo_usu:
+        return []
+
+    codigo_limpio = re.sub(r"[^A-Za-z0-9_-]", "", codigo_usu.strip().upper())
+    if not codigo_limpio:
+        return []
+
+    endpoint_list = f"{supabase_url}/storage/v1/object/list/{bucket}"
+    try:
+        respuesta = requests.post(
+            endpoint_list,
+            headers={
+                "Authorization": f"Bearer {service_key}",
+                "apikey": service_key,
+                "Content-Type": "application/json",
+            },
+            json={
+                "prefix": f"{codigo_limpio}/",
+                "limit": 200,
+                "offset": 0,
+            },
+            timeout=20,
+        )
+        if respuesta.status_code != 200:
+            return []
+
+        items = respuesta.json()
+        if not isinstance(items, list):
+            return []
+
+        archivos_encontrados = []
+        for item in items:
+            if not isinstance(item, dict) or not item.get("id"):
+                continue
+            nombre_raw = item.get("name") or ""
+            if not nombre_raw:
+                continue
+
+            nombre_limpio = re.sub(r"^\d{8}_\d{6}_", "", nombre_raw) or nombre_raw
+            meta_raw = item.get("metadata")
+            meta: dict = meta_raw if isinstance(meta_raw, dict) else {}
+            tamano = meta.get("size", 0) or 0
+            tipo_mime = (
+                mimetypes.guess_type(nombre_limpio)[0]
+                or meta.get("mimetype")
+                or "application/octet-stream"
+            )
+
+            archivos_encontrados.append({
+                "nombre": nombre_limpio,
+                "tamaño": tamano,
+                "tipo": tipo_mime,
+                "fecha": 0,
+            })
+
+        return archivos_encontrados
+    except Exception:
+        return []
 
 # ----------------- RUTA A BASE DE DATOS DEFINITIVA (LOCAL O NUBE) -----------------
 BASE_DIR = os.path.abspath(os.path.dirname(__file__))
@@ -846,6 +911,15 @@ def _armar_datos_persona(perfil):
                     })
                     categorias_armadas[key] = prev
                 datos_json["categorias"] = categorias_armadas
+            archivos_supabase = _listar_archivos_supabase_storage(codigo_limpio)
+            if archivos_supabase:
+                existentes_map = {}
+                for arch in (datos_json.get("biblioteca_manual") or []):
+                    if isinstance(arch, dict) and arch.get("nombre"):
+                        existentes_map[arch["nombre"]] = arch
+                for arch in archivos_supabase:
+                    existentes_map[arch["nombre"]] = arch
+                datos_json["biblioteca_manual"] = list(existentes_map.values())
     finally:
         sesion.close()
 
