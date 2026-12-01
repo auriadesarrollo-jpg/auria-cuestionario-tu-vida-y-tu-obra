@@ -911,14 +911,20 @@ def _armar_datos_persona(perfil):
                     })
                     categorias_armadas[key] = prev
                 datos_json["categorias"] = categorias_armadas
+                
+            def _clave_normalizada(nombre_str: str) -> str:
+                return re.sub(r"[\s_]+", "_", nombre_str.strip().lower())
+
             archivos_supabase = _listar_archivos_supabase_storage(codigo_limpio)
             if archivos_supabase:
-                existentes_map = {}
+                existentes_map: dict[str, dict] = {}
                 for arch in (datos_json.get("biblioteca_manual") or []):
                     if isinstance(arch, dict) and arch.get("nombre"):
-                        existentes_map[arch["nombre"]] = arch
+                        clave = _clave_normalizada(str(arch["nombre"]))
+                        existentes_map[clave] = arch
                 for arch in archivos_supabase:
-                    existentes_map[arch["nombre"]] = arch
+                    clave = _clave_normalizada(str(arch["nombre"]))
+                    existentes_map[clave] = arch
                 datos_json["biblioteca_manual"] = list(existentes_map.values())
     finally:
         sesion.close()
