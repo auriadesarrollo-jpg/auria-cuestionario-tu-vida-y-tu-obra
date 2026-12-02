@@ -22,7 +22,7 @@ import re
 import logging
 import requests
 from werkzeug.utils import secure_filename
-from flask import Flask, request, jsonify, send_file, send_from_directory, session
+from flask import Flask, request, jsonify, send_file, send_from_directory, session, Response
 import secrets
 from datetime import timedelta
 from werkzeug.security import generate_password_hash, check_password_hash
@@ -470,48 +470,222 @@ def sincronizar_con_procesador(data, email_contacto, clave_cifrada, codigo_usuar
     finally:
         sesion.close()
 
+def _config_supabase_storage() -> tuple[str, str, str] | None:
+    supabase_url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    bucket = os.environ.get("SUPABASE_BUCKET", "archivos_adjuntos-usuarios").strip()
+    if not supabase_url or not service_key or not bucket:
+        return None
+    return supabase_url, service_key, bucket
+
+
+def _resolver_ruta_objeto_supabase(codigo_usu: str, nombre_archivo: str) -> str | None:
+    cfg = _config_supabase_storage()
+    if not cfg:
+        return None
+    supabase_url, service_key, bucket = cfg
+    codigo_limpio = re.sub(r"[^A-Za-z0-9_-]", "", (codigo_usu or "").strip().upper())
+    if not codigo_limpio:
+        return None
+
+    nombre_limpio = os.path.basename(nombre_archivo or "").strip()
+    if not nombre_limpio:
+        return None
+
+    def _norm(s: str) -> str:
+        sin_fecha = re.sub(r"^\d{8}_\d{6}_", "", s)
+        return re.sub(r"[\s_]+", "_", sin_fecha.strip().lower())
+
+    objetivo = _norm(nombre_limpio)
+    resp = requests.post(
+        f"{supabase_url}/storage/v1/object/list/{bucket}",
+        headers={
+            "Authorization": f"Bearer {service_key}",
+            "apikey": service_key,
+            "Content-Type": "application/json",
+        },
+        json={
+            "prefix": f"{codigo_limpio}/",
+            "limit": 200,
+            "offset": 0,
+            "sortBy": {"column": "name", "order": "desc"},
+        },
+        timeout=20,
+    )
+    if resp.status_code != 200:
+        return None
+
+    for item in (resp.json() or []):
+        if not isinstance(item, dict) or not item.get("id"):
+            continue
+        raw_name = str(item.get("name") or "").strip()
+        if raw_name and _norm(raw_name) == objetivo:
+            return f"{codigo_limpio}/{raw_name}"
+    return None
+
+
+def _descargar_bytes_supabase_storage(ruta_objeto: str) -> tuple[bytes, str] | None:
+    cfg = _config_supabase_storage()
+    if not cfg or not ruta_objeto:
+        return None
+    supabase_url, service_key, bucket = cfg
+    resp = requests.get(
+        f"{supabase_url}/storage/v1/object/{bucket}/{ruta_objeto}",
+        headers={
+            "Authorization": f"Bearer {service_key}",
+            "apikey": service_key,
+        },
+        timeout=30,
+    )
+    if resp.status_code != 200 or not resp.content:
+        return None
+    mime = resp.headers.get("Content-Type") or mimetypes.guess_type(ruta_objeto)[0] or "application/octet-stream"
+    return resp.content, mime
+
+
+def _eliminar_objeto_supabase_storage(ruta_objeto: str) -> bool:
+    cfg = _config_supabase_storage()
+    if not cfg or not ruta_objeto:
+        return False
+    supabase_url, service_key, bucket = cfg
+    resp = requests.delete(
+        f"{supabase_url}/storage/v1/object/{bucket}/{ruta_objeto}",
+        headers={
+            "Authorization": f"Bearer {service_key}",
+            "apikey": service_key,
+        },
+        timeout=20,
+    )
+    return resp.status_code in (200, 204)
+
 @app.route('/ver-archivo/<cliente_id>/<nombre_archivo>', methods=['GET'])
 def ver_archivo(cliente_id, nombre_archivo):
     if not _acceso_permitido(cliente_id):
         return "Acceso no autorizado. Volvé al Cuestionario e ingresá con tu código y tu clave de acceso.", 401
-    carpeta_usuario = _buscar_carpeta_usuario(cliente_id)
-    if not carpeta_usuario:
-        return jsonify({"status": "error", "message": "Usuario no encontrado"}), 404
 
-    destino_biblioteca = os.path.join(carpeta_usuario, "Biblioteca_de_ARCHIVOS_PERSONALES")
-    return send_from_directory(destino_biblioteca, nombre_archivo)
+    codigo_limpio = (cliente_id or "").strip().upper()
+    carpeta_usuario = _buscar_carpeta_usuario(codigo_limpio)
+    if not carpeta_usuario:
+        db_check = SessionLocal()
+        try:
+            existe_perfil = (
+                db_check.query(PerfilCliente)
+                .filter(PerfilCliente.codigo_usuario == codigo_limpio)
+                .first()
+                is not None
+            )
+        finally:
+            db_check.close()
+
+        if not existe_perfil:
+            return jsonify({"status": "error", "message": "Usuario no encontrado"}), 404
+
+    nombre_limpio = os.path.basename(nombre_archivo or "").strip()
+    if carpeta_usuario:
+        destino_biblioteca = os.path.join(carpeta_usuario, "Biblioteca_de_ARCHIVOS_PERSONALES")
+        if os.path.isfile(os.path.join(destino_biblioteca, nombre_limpio)):
+            return send_from_directory(destino_biblioteca, nombre_limpio)
+
+    ruta_obj = _resolver_ruta_objeto_supabase(codigo_limpio, nombre_limpio)
+    datos_supa = _descargar_bytes_supabase_storage(ruta_obj) if ruta_obj else None
+    if datos_supa:
+        contenido, mime = datos_supa
+        nombre_seguro = secure_filename(nombre_limpio) or "archivo"
+        return Response(
+            contenido,
+            mimetype=mime,
+            headers={"Content-Disposition": f'inline; filename="{nombre_seguro}"'},
+        )
+
+    return jsonify({"status": "error", "message": "Archivo no encontrado"}), 404
 
 
 @app.route('/descargar-archivo/<cliente_id>/<nombre_archivo>', methods=['GET'])
 def descargar_archivo(cliente_id, nombre_archivo):
     if not _acceso_permitido(cliente_id):
         return "Acceso no autorizado. Volvé al Cuestionario e ingresá con tu código y tu clave de acceso.", 401
-    carpeta_usuario = _buscar_carpeta_usuario(cliente_id)
-    if not carpeta_usuario:
-        return jsonify({"status": "error", "message": "Usuario no encontrado"}), 404
 
-    destino_biblioteca = os.path.join(carpeta_usuario, "Biblioteca_de_ARCHIVOS_PERSONALES")
-    return send_from_directory(destino_biblioteca, nombre_archivo, as_attachment=True)
+    codigo_limpio = (cliente_id or "").strip().upper()
+    carpeta_usuario = _buscar_carpeta_usuario(codigo_limpio)
+    if not carpeta_usuario:
+        db_check = SessionLocal()
+        try:
+            existe_perfil = (
+                db_check.query(PerfilCliente)
+                .filter(PerfilCliente.codigo_usuario == codigo_limpio)
+                .first()
+                is not None
+            )
+        finally:
+            db_check.close()
+
+        if not existe_perfil:
+            return jsonify({"status": "error", "message": "Usuario no encontrado"}), 404
+
+    nombre_limpio = os.path.basename(nombre_archivo or "").strip()
+    if carpeta_usuario:
+        destino_biblioteca = os.path.join(carpeta_usuario, "Biblioteca_de_ARCHIVOS_PERSONALES")
+        if os.path.isfile(os.path.join(destino_biblioteca, nombre_limpio)):
+            return send_from_directory(destino_biblioteca, nombre_limpio, as_attachment=True)
+
+    ruta_obj = _resolver_ruta_objeto_supabase(codigo_limpio, nombre_limpio)
+    datos_supa = _descargar_bytes_supabase_storage(ruta_obj) if ruta_obj else None
+    if datos_supa:
+        contenido, mime = datos_supa
+        nombre_seguro = secure_filename(nombre_limpio) or "archivo"
+        return Response(
+            contenido,
+            mimetype=mime,
+            headers={"Content-Disposition": f'attachment; filename="{nombre_seguro}"'},
+        )
+
+    return jsonify({"status": "error", "message": "Archivo no encontrado"}), 404
 
 
 @app.route('/eliminar-archivo/<cliente_id>/<nombre_archivo>', methods=['DELETE'])
 def eliminar_archivo(cliente_id, nombre_archivo):
     if not _acceso_permitido(cliente_id):
         return jsonify({"status": "error", "message": "Necesitás ingresar con tu código y tu clave de acceso."}), 401
-    carpeta_usuario = _buscar_carpeta_usuario(cliente_id)
+
+    codigo_limpio = (cliente_id or "").strip().upper()
+    carpeta_usuario = _buscar_carpeta_usuario(codigo_limpio)
     if not carpeta_usuario:
-        return jsonify({"status": "error", "message": "Usuario no encontrado"}), 404
+        db_check = SessionLocal()
+        try:
+            existe_perfil = (
+                db_check.query(PerfilCliente)
+                .filter(PerfilCliente.codigo_usuario == codigo_limpio)
+                .first()
+                is not None
+            )
+        finally:
+            db_check.close()
 
-    destino_biblioteca = os.path.join(carpeta_usuario, "Biblioteca_de_ARCHIVOS_PERSONALES")
-    ruta_archivo = os.path.join(destino_biblioteca, nombre_archivo)
+        if not existe_perfil:
+            return jsonify({"status": "error", "message": "Usuario no encontrado"}), 404
 
-    if not os.path.exists(ruta_archivo):
-        return jsonify({"status": "error", "message": "Archivo no encontrado"}), 404
+    nombre_limpio = os.path.basename(nombre_archivo or "").strip()
+    eliminado_local = False
+    eliminado_supa = False
 
     try:
-        os.remove(ruta_archivo)
-        sincronizar_biblioteca_json(carpeta_usuario, cliente_id)
-        return jsonify({"status": "success", "message": f'"{nombre_archivo}" fue eliminado correctamente.'}), 200
+        if carpeta_usuario:
+            destino_biblioteca = os.path.join(carpeta_usuario, "Biblioteca_de_ARCHIVOS_PERSONALES")
+            ruta_archivo = os.path.join(destino_biblioteca, nombre_limpio)
+            if nombre_limpio and os.path.isfile(ruta_archivo):
+                os.remove(ruta_archivo)
+                eliminado_local = True
+            if os.path.isdir(carpeta_usuario):
+                sincronizar_biblioteca_json(carpeta_usuario, codigo_limpio)
+
+        ruta_obj = _resolver_ruta_objeto_supabase(codigo_limpio, nombre_limpio)
+        if ruta_obj:
+            eliminado_supa = _eliminar_objeto_supabase_storage(ruta_obj)
+
+        if not eliminado_local and not eliminado_supa:
+            return jsonify({"status": "error", "message": "Archivo no encontrado"}), 404
+
+        return jsonify({"status": "success", "message": f'"{nombre_limpio}" fue eliminado correctamente.'}), 200
     except Exception as e:
         print(f"⚠️ Error al eliminar archivo: {e}")
         return jsonify({"status": "error", "message": str(e)}), 500
@@ -911,7 +1085,7 @@ def _armar_datos_persona(perfil):
                     })
                     categorias_armadas[key] = prev
                 datos_json["categorias"] = categorias_armadas
-                
+
             def _clave_normalizada(nombre_str: str) -> str:
                 return re.sub(r"[\s_]+", "_", nombre_str.strip().lower())
 
