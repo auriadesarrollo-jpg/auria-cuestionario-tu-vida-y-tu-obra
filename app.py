@@ -1070,6 +1070,7 @@ def _armar_datos_persona(perfil):
                         datos_json[campo] = html.unescape(val) if isinstance(val, str) else val
 
             cats_db = sesion.query(CategoryConfig).filter_by(user_id=user.id).all()
+            print("🔎 DIAG carga → user_id:", getattr(user, "id", None), "| cats_db count:", len(cats_db))
             if cats_db:
                 categorias_armadas = dict(datos_json.get("categorias") or {})
                 for c in cats_db:
