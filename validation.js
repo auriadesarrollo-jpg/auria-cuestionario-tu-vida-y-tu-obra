@@ -627,6 +627,58 @@ function poblarFormulario(datos) {
         bibliotecaServidor = jsonInfo.biblioteca_manual;
         mostrarBibliotecaExistente(bibliotecaServidor);
     }
+
+    // ===== AGREGADO: las 9 categorías (Modo AUTOMÁTICO) =====
+    const categoriasData = jsonInfo.categorias || {};
+    for (let i = 1; i <= 9; i++) {
+        const cat = categoriasData[String(i)];
+        if (!cat) continue;
+
+        if (i === 2) {
+            const toggleCat2 = document.getElementById("toggle-cat2");
+            if (toggleCat2 && typeof cat.enabled === "boolean") {
+                toggleCat2.checked = cat.enabled;
+                if (typeof toggleCategoria2 === "function") {
+                    try {
+                        toggleCategoria2();
+                    } catch (e) {
+                        console.warn("Aviso al alternar Categoría 2:", e);
+                    }
+                }
+            }
+        }
+
+        const campoModo = document.getElementById(`cat${i}_modo`) || document.querySelector(`[name="cat${i}_modo"]`);
+        if (campoModo && cat.modo) {
+            campoModo.value = cat.modo;
+        }
+
+        const campoTono = document.getElementById(`cat${i}_tono`) || document.querySelector(`[name="cat${i}_tono"]`);
+        if (campoTono && cat.tono) {
+            campoTono.value = cat.tono;
+        }
+
+        if ([1, 3, 4, 5, 6].includes(i)) {
+            const campoPers = document.getElementById(`cat${i}_personalizado`) || document.querySelector(`[name="cat${i}_personalizado"]`);
+            if (campoPers && cat.personalizado) {
+                campoPers.value = cat.personalizado;
+            }
+        }
+
+        const idSegundoCampo =
+            i === 1 ? "cat1_remitentes" :
+                i === 2 ? "cat2_contactos" :
+                    i === 4 ? "cat4_contactos" :
+                        i === 5 ? "cat5_contactos" :
+                            i === 9 ? "cat9_bloqueados" : null;
+
+        if (idSegundoCampo && cat.remitentes) {
+            const campoSegundo = document.getElementById(idSegundoCampo) || document.querySelector(`[name="${idSegundoCampo}"]`);
+            if (campoSegundo) {
+                campoSegundo.value = cat.remitentes;
+            }
+        }
+    }
 }
 /**
  * Solicita los datos previos del usuario en base a su email y
