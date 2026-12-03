@@ -986,7 +986,6 @@ def _armar_datos_persona(perfil):
             if flujo_bd:
                 datos_json["flujo"] = flujo_bd
             personal = sesion.query(PersonalProfile).filter_by(user_id=user.id).first()
-            
 
             print("🔎 DIAG carga → personal encontrado:", bool(personal))
             if personal:
@@ -1070,7 +1069,6 @@ def _armar_datos_persona(perfil):
                         datos_json[campo] = html.unescape(val) if isinstance(val, str) else val
 
             cats_db = sesion.query(CategoryConfig).filter_by(user_id=user.id).all()
-            print("🔎 DIAG carga → user_id:", getattr(user, "id", None), "| cats_db count:", len(cats_db))
             if cats_db:
                 categorias_armadas = dict(datos_json.get("categorias") or {})
                 for c in cats_db:
@@ -1087,18 +1085,15 @@ def _armar_datos_persona(perfil):
                     categorias_armadas[key] = prev
                 datos_json["categorias"] = categorias_armadas
 
-            def _clave_normalizada(nombre_str: str) -> str:
-                return re.sub(r"[\s_]+", "_", nombre_str.strip().lower())
-
             archivos_supabase = _listar_archivos_supabase_storage(codigo_limpio)
             if archivos_supabase:
                 existentes_map: dict[str, dict] = {}
                 for arch in (datos_json.get("biblioteca_manual") or []):
                     if isinstance(arch, dict) and arch.get("nombre"):
-                        clave = _clave_normalizada(str(arch["nombre"]))
+                        clave = re.sub(r"[\s_]+", "_", str(arch["nombre"]).strip().lower())
                         existentes_map[clave] = arch
                 for arch in archivos_supabase:
-                    clave = _clave_normalizada(str(arch["nombre"]))
+                    clave = re.sub(r"[\s_]+", "_", str(arch["nombre"]).strip().lower())
                     existentes_map[clave] = arch
                 datos_json["biblioteca_manual"] = list(existentes_map.values())
     finally:
