@@ -370,7 +370,9 @@ async function handleFormSubmit(event) {
                     ? sanitizeText(formData.get("cat2_contactos"))
                     : i === 9
                         ? sanitizeText(formData.get("cat9_bloqueados"))
-                        : sanitizeText(formData.get(`cat${i}_remitentes`))
+                        : (i === 4 || i === 5)
+                            ? sanitizeText(formData.get(`cat${i}_contactos`))
+                            : sanitizeText(formData.get(`cat${i}_remitentes`))
         };
     }
 
