@@ -504,6 +504,46 @@ async function handleFormSubmit(event) {
 // =========================================================
 // 6) AUTOCOMPLETADO DEL FORMULARIO: cargarDatos()
 // =========================================================
+async function cargarDatos() {
+    const campoCodigo = document.getElementById("codigo_usu");
+    const campoClave = document.getElementById("clave_acceso_usu");
+    const campoRecordar = document.getElementById("recordar");
+
+    const codigo = campoCodigo ? campoCodigo.value.trim().toUpperCase() : "";
+    const clave = campoClave ? campoClave.value : "";
+
+    if (!codigo || !clave) {
+        alert("Escribí tu código de usuario y tu clave de acceso.");
+        return;
+    }
+
+    try {
+        const response = await fetch(`${BACKEND_URL}/cargar-datos`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "same-origin",
+            body: JSON.stringify({
+                codigo_usu: codigo,
+                clave: clave,
+                recordar: campoRecordar ? campoRecordar.checked : false
+            })
+        });
+        const data = await response.json();
+
+        if (response.ok && data.status === "success" && data.datos) {
+            console.log("DATOS RECIBIDOS:", JSON.stringify(data.datos));
+            poblarFormulario(data.datos);
+            if (data.datos.modo === "automatico" && typeof activarModoAutomaticoSinRetorno === "function") {
+                activarModoAutomaticoSinRetorno();
+            }
+        } else {
+            alert(data.message || "No se pudieron cargar los datos.");
+        }
+    } catch (e) {
+        alert("No se pudo conectar con el servidor. Intentá de nuevo.");
+    }
+}
+
 function poblarFormulario(datos) {
     // Código de usuario
     const inputUSU = document.getElementById("codigo_usu");
