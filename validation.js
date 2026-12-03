@@ -630,9 +630,18 @@ function poblarFormulario(datos) {
 
     // ===== AGREGADO: las 9 categorías (Modo AUTOMÁTICO) =====
     const categoriasData = jsonInfo.categorias || {};
+    console.log("🔎 DIAG poblar categoriasData:", categoriasData);
     for (let i = 1; i <= 9; i++) {
         const cat = categoriasData[String(i)];
         if (!cat) continue;
+        console.log(`🔎 DIAG cat ${i}:`, {
+            modo: cat.modo,
+            tono: cat.tono,
+            personalizado: cat.personalizado,
+            remitentes: cat.remitentes,
+            campoModoExiste: !!(document.getElementById(`cat${i}_modo`) || document.querySelector(`[name="cat${i}_modo"]`)),
+            campoTonoExiste: !!(document.getElementById(`cat${i}_tono`) || document.querySelector(`[name="cat${i}_tono"]`)),
+        });
 
         if (i === 2) {
             const toggleCat2 = document.getElementById("toggle-cat2");
@@ -677,69 +686,6 @@ function poblarFormulario(datos) {
             if (campoSegundo) {
                 campoSegundo.value = cat.remitentes;
             }
-        }
-    }
-}
-/**
- * Solicita los datos previos del usuario en base a su email y
- * puebla TODOS los campos (personales, profesionales y las 9
- * categorías). Siempre abre el formulario en modo Integral para
- * que se vea absolutamente toda la información recuperada.
- */
-async function cargarDatos() {
-    const codigoUsuInput = document.getElementById("codigo_usu");
-    const claveInput = document.getElementById("clave_acceso_usu");
-    const chkRecordar = document.getElementById("chk-recordarme");
-    const recordar = !!(chkRecordar && chkRecordar.checked);
-    const codigo_usu = codigoUsuInput ? codigoUsuInput.value.trim().toUpperCase() : "";
-    const clave = claveInput ? claveInput.value.trim() : "";
-
-    if (!codigo_usu || !clave) {
-        mostrarMensajeAcceso('❌ Escribí tu código de usuario (USU-XXXX) y tu clave de acceso para recargar tus datos.', 'error');
-        return;
-    }
-
-    const btnCargar = document.querySelector(".btn-cargar");
-    const originalText = btnCargar ? btnCargar.innerText : "";
-    if (btnCargar) {
-        btnCargar.innerText = "Cargando...";
-        btnCargar.disabled = true;
-    }
-
-    try {
-        const respuesta = await fetch(`${BACKEND_URL}/cargar-datos`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ codigo_usu: codigo_usu, clave: clave, recordar: recordar })
-        });
-        const data = await respuesta.json();
-
-        if (respuesta.ok && data.status === "success") {
-            if (data.datos) {
-                poblarFormulario(data.datos);
-                if (data.datos.modo === "automatico") {
-                    activarModoAutomaticoSinRetorno();
-                }
-            }
-            if (recordar) {
-                guardarEnElNavegador(codigo_usu, clave);   // solo si la persona dijo que es su equipo
-            }
-            if (claveInput) {
-                claveInput.value = "";
-            }
-            mostrarCierreDeSesion(true);
-            mostrarIdentidad(data.datos);
-            mostrarMensajeAcceso('✅ Datos cargados correctamente.', 'exito');
-        } else {
-            mostrarMensajeAcceso('⚠️ ' + (data.message || 'No se pudieron cargar los datos.') + ' ¿Olvidaste tu código o tu clave? Usá el enlace que está debajo.', 'error');
-        }
-    } catch (error) {
-        console.error("Error al cargar datos:", error);
-        mostrarMensajeAcceso('❌ Error de conexión al intentar recargar tus datos.', 'error');
-    } finally {
-        if (btnCargar) {
-            btnCargar.innerText = originalText;
-            btnCargar.disabled = false;
         }
     }
 }
