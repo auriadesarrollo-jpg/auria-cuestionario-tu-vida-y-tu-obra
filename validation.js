@@ -1059,12 +1059,25 @@ async function eliminarSeleccionados() {
     }
 }
 
+function claveArchivo(nombre) {
+    const t = String(nombre || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return t.replace(/[^a-z0-9]/g, "") || t;
+}
+
 function mostrarBibliotecaExistente(lista) {
 
     if (!listaBiblioteca) return;
 
     const barra = asegurarBarraSeleccion();
-    const completa = Array.isArray(lista) ? lista : [];
+    const completa = [];
+    const vistos = new Set();
+    (Array.isArray(lista) ? lista : []).forEach(a => {
+        if (!a || !a.nombre) return;
+        const k = claveArchivo(a.nombre);
+        if (vistos.has(k)) return;   // ya hay un archivo equivalente: no se repite en pantalla
+        vistos.add(k);
+        completa.push(a);
+    });
 
     // Si algún archivo ya no existe, se saca de la selección
     const existentes = new Set(completa.map(a => a.nombre));
