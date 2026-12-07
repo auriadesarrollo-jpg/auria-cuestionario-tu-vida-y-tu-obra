@@ -4,6 +4,7 @@ import time
 import json
 import html
 import mimetypes
+import unicodedata
 from pathlib import Path
 
 
@@ -300,6 +301,15 @@ def _buscar_carpeta_usuario(codigo_usuario):
             return os.path.join(BASE_CONOCIMIENTO_DIR, item)
 
     return None
+
+def _clave_dedup_archivo(nombre):
+    """Clave para reconocer el mismo archivo aunque Supabase le haya cambiado el nombre
+    (espacios, comas, guiones, acentos). Solo se usa para comparar; el nombre real no se toca."""
+    original = str(nombre or "").strip().lower()
+    sin_acentos = unicodedata.normalize("NFKD", original).encode("ascii", "ignore").decode("ascii")
+    clave = re.sub(r"[^a-z0-9]", "", sin_acentos)
+    return clave or original  # si el nombre no tiene letras latinas, se compara tal cual
+
 
 def _clave_guardada(email_contacto):
     """True si ya hay una clave de aplicación cifrada guardada para ese email (nunca devuelve la clave)."""
@@ -1090,11 +1100,10 @@ def _armar_datos_persona(perfil):
                 existentes_map: dict[str, dict] = {}
                 for arch in (datos_json.get("biblioteca_manual") or []):
                     if isinstance(arch, dict) and arch.get("nombre"):
-                        clave = re.sub(r"[\s_]+", "_", str(arch["nombre"]).strip().lower())
-                        existentes_map[clave] = arch
+                        existentes_map[_clave_dedup_archivo(arch["nombre"])] = arch
                 for arch in archivos_supabase:
-                    clave = re.sub(r"[\s_]+", "_", str(arch["nombre"]).strip().lower())
-                    existentes_map[clave] = arch
+                    if isinstance(arch, dict) and arch.get("nombre"):
+                        existentes_map[_clave_dedup_archivo(arch["nombre"])] = arch
                 datos_json["biblioteca_manual"] = list(existentes_map.values())
     finally:
         sesion.close()
