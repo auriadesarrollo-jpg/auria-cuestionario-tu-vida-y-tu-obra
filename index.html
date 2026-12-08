@@ -1226,6 +1226,7 @@ padding: 30px;
 
         .item-archivo {
             display: flex;
+            flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
             gap: 10px;
@@ -1236,6 +1237,7 @@ padding: 30px;
             border-radius: 10px;
             box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
             box-sizing: border-box;
+            max-width: 100%;
         }
 
         .item-archivo span {
@@ -1244,6 +1246,36 @@ padding: 30px;
             font-size: 0.9rem;
             word-break: break-word;
             overflow-wrap: anywhere;
+        }
+
+        .archivo-nombre {
+            flex: 1 1 220px;
+            min-width: 0;
+            overflow-wrap: anywhere;
+            word-break: break-word;
+        }
+
+        .archivo-nombre strong {
+            font-size: 0.92rem;
+            font-weight: 600;
+            color: #2c4763;
+        }
+
+        .archivo-nombre small {
+            font-size: 0.8rem;
+            color: #6c7a89;
+        }
+
+        .acciones-archivo {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+            max-width: 100%;
+        }
+
+        .acciones-archivo button {
+            white-space: nowrap;
         }
 
         .btn-eliminar-archivo {
@@ -1299,6 +1331,18 @@ padding: 30px;
             color: rgba(153, 133, 22, 0.5);
         }
 
+        @media (max-width: 599px) {
+            .acciones-archivo {
+                width: 100%;
+                justify-content: flex-end;
+            }
+
+            .acciones-archivo button {
+                flex: 1 1 auto;
+                min-width: 0;
+            }
+        }
+
         @media (min-width: 600px) {
             .item-archivo {
                 padding: 12px 15px;
@@ -1306,6 +1350,10 @@ padding: 30px;
 
             .item-archivo span {
                 font-size: 1rem;
+            }
+
+            .archivo-nombre strong {
+                font-size: 0.96rem;
             }
 
             .btn-eliminar-archivo {
