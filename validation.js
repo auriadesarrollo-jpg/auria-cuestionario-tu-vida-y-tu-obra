@@ -1048,13 +1048,20 @@ async function eliminarSeleccionados() {
         }
         const eliminados = new Set(datos.eliminados || []);
         const quitar = new Set([...(datos.eliminados || []), ...(datos.no_encontrados || [])]);
-        quitar.forEach(n => archivosSeleccionados.delete(n));
-        bibliotecaServidor = bibliotecaServidor.filter(a => !quitar.has(a.nombre));
+        const clavesQuitar = new Set([...quitar].map(n => claveArchivo(n)));
+        archivosSeleccionados.forEach(n => {
+            if (clavesQuitar.has(claveArchivo(n))) archivosSeleccionados.delete(n);
+        });
+        bibliotecaServidor = bibliotecaServidor.filter(a => !clavesQuitar.has(claveArchivo(a.nombre)));
         mostrarMensajeBiblioteca("🗑 " + eliminados.size + " archivo(s) eliminado(s).");
     } catch (error) {
         console.error(error);
         alert("⚠️ " + error.message);
     } finally {
+        if (boton) {
+            boton.disabled = false;
+            boton.textContent = "🗑 Eliminar seleccionados";
+        }
         mostrarBibliotecaExistente(bibliotecaServidor);
     }
 }

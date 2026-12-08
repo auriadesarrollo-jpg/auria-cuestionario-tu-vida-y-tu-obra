@@ -715,31 +715,83 @@ def eliminar_archivos():
             return jsonify({"status": "error", "message": "No se indicó ningún archivo."}), 400
 
         carpeta_usuario = _buscar_carpeta_usuario(codigo_usuario)
-        if not carpeta_usuario:
-            return jsonify({"status": "error", "message": f"No se encontró la carpeta de {codigo_usuario}."}), 404
+        perfil = None
+        sesion = SessionLocal()
+        try:
+            perfil = (
+                sesion.query(PerfilCliente)
+                .filter(PerfilCliente.codigo_usuario == codigo_usuario)
+                .first()
+            )
+            if not carpeta_usuario and not perfil:
+                return jsonify({"status": "error", "message": f"No se encontró la carpeta de {codigo_usuario}."}), 404
 
-        destino_biblioteca = os.path.join(carpeta_usuario, "Biblioteca_de_ARCHIVOS_PERSONALES")
-        eliminados = []
-        no_encontrados = []
-        for nombre in nombres:
-            nombre_archivo = os.path.basename(str(nombre))
-            ruta = os.path.join(destino_biblioteca, nombre_archivo)
-            if nombre_archivo and os.path.isfile(ruta):
-                os.remove(ruta)
-                eliminados.append(nombre_archivo)
-            else:
-                no_encontrados.append(nombre_archivo)
+            destino_biblioteca = (
+                os.path.join(carpeta_usuario, "Biblioteca_de_ARCHIVOS_PERSONALES")
+                if carpeta_usuario else None
+            )
+            eliminados = []
+            no_encontrados = []
+            claves_eliminadas = set()
 
-        # La lista de usuario.json se arma una sola vez, leyendo la carpeta real
-        sincronizar_biblioteca_json(carpeta_usuario, codigo_usuario)
-        print(f"🗑 {len(eliminados)} archivo(s) eliminado(s) de la Biblioteca de {codigo_usuario}")
+            for nombre in nombres:
+                nombre_archivo = os.path.basename(str(nombre or "")).strip()
+                if not nombre_archivo:
+                    continue
 
-        return jsonify({
-            "status": "success",
-            "message": f"{len(eliminados)} archivo(s) eliminado(s).",
-            "eliminados": eliminados,
-            "no_encontrados": no_encontrados
-        }), 200
+                borrado_local = False
+                borrado_supa = False
+
+                if destino_biblioteca:
+                    ruta = os.path.join(destino_biblioteca, nombre_archivo)
+                    if os.path.isfile(ruta):
+                        os.remove(ruta)
+                        borrado_local = True
+
+                ruta_obj = _resolver_ruta_objeto_supabase(codigo_usuario, nombre_archivo)
+                if ruta_obj:
+                    borrado_supa = _eliminar_objeto_supabase_storage(ruta_obj)
+
+                if borrado_local or borrado_supa:
+                    eliminados.append(nombre_archivo)
+                    claves_eliminadas.add(_clave_dedup_archivo(nombre_archivo))
+                else:
+                    no_encontrados.append(nombre_archivo)
+
+            if carpeta_usuario and os.path.isdir(carpeta_usuario):
+                sincronizar_biblioteca_json(carpeta_usuario, codigo_usuario)
+
+            if perfil and claves_eliminadas:
+                import json as _json
+                try:
+                    raw = perfil.datos_json
+                    datos_actuales = _json.loads(raw) if isinstance(raw, str) else dict(raw or {})
+                except Exception:
+                    datos_actuales = {}
+
+                bib_actual = datos_actuales.get("biblioteca_manual")
+                if isinstance(bib_actual, list) and bib_actual:
+                    datos_actuales["biblioteca_manual"] = [
+                        item for item in bib_actual
+                        if not (
+                            isinstance(item, dict)
+                            and item.get("nombre")
+                            and _clave_dedup_archivo(item["nombre"]) in claves_eliminadas
+                        )
+                    ]
+                    perfil.datos_json = _json.dumps(datos_actuales, ensure_ascii=False)
+                    sesion.commit()
+
+            print(f"🗑 {len(eliminados)} archivo(s) eliminado(s) de la Biblioteca de {codigo_usuario}")
+
+            return jsonify({
+                "status": "success",
+                "message": f"{len(eliminados)} archivo(s) eliminado(s).",
+                "eliminados": eliminados,
+                "no_encontrados": no_encontrados
+            }), 200
+        finally:
+            sesion.close()
 
     except Exception as e:
         print(f"⚠️ Error al eliminar archivos: {e}")
